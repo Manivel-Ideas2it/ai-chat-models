@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { llmApi, type Model as ApiModel } from '../api/llmApi';
 
 interface Model {
   id: string;
@@ -7,12 +8,20 @@ interface Model {
   description?: string;
   icon?: string;
   is_enabled: boolean;
+  provider?: string;
+  category?: string;
+  max_tokens?: number;
+  is_available?: boolean;
 }
 
 interface ModelStore {
   models: Model[];
   visibleModels: Record<string, boolean>; // Controls which models show in ChatInterface
   chatEnabledModels: Record<string, boolean>; // Controls which models can chat
+  isLoading: boolean;
+  error: string | null;
+  
+  // Actions
   setModels: (models: Model[]) => void;
   toggleVisibility: (id: string) => void; // Sidebar control
   toggleChatEnabled: (id: string) => void; // ChatInterface control
@@ -21,6 +30,11 @@ interface ModelStore {
   deleteModel: (id: string) => void; // Delete model from store
   getVisibleModels: () => Model[];
   getChatEnabledModels: () => Model[];
+  
+  // API Actions
+  fetchModels: () => Promise<void>;
+  checkModelAvailability: (modelId: string) => Promise<boolean>;
+  refreshModelsStatus: () => Promise<void>;
 }
 
 export const useModelStore = create<ModelStore>()(
@@ -29,6 +43,8 @@ export const useModelStore = create<ModelStore>()(
       models: [],
       visibleModels: {},
       chatEnabledModels: {},
+      isLoading: false,
+      error: null,
       
       setModels: (models: Model[]) => {
         const initialVisible: Record<string, boolean> = {};
@@ -117,10 +133,71 @@ export const useModelStore = create<ModelStore>()(
         const { models, chatEnabledModels } = get();
         return models.filter((model) => chatEnabledModels[model.id]);
       },
+
+      // API Actions
+      fetchModels: async () => {
+        set({ isLoading: true, error: null });
+        try {
+          const response = await llmApi.getAvailableModels();
+          const models: Model[] = response.models.map((apiModel: ApiModel) => ({
+            id: apiModel.id,
+            name: apiModel.name,
+            description: apiModel.description,
+            is_enabled: apiModel.is_enabled,
+            provider: apiModel.provider,
+            category: apiModel.category,
+            max_tokens: apiModel.max_tokens,
+            is_available: apiModel.is_available,
+          }));
+          
+          const { setModels } = get();
+          setModels(models);
+        } catch (error) {
+          set({ error: error instanceof Error ? error.message : 'Failed to fetch models' });
+        } finally {
+          set({ isLoading: false });
+        }
+      },
+
+      checkModelAvailability: async (modelId: string): Promise<boolean> => {
+        try {
+          const response = await llmApi.checkModelAvailability(modelId);
+          return response.is_available;
+        } catch (error) {
+          console.error('Error checking model availability:', error);
+          return false;
+        }
+      },
+
+      refreshModelsStatus: async () => {
+        try {
+          const response = await llmApi.getModelsStatus();
+          const models: Model[] = response.models.map((apiModel: ApiModel) => ({
+            id: apiModel.id,
+            name: apiModel.name,
+            description: apiModel.description,
+            is_enabled: apiModel.is_enabled,
+            provider: apiModel.provider,
+            category: apiModel.category,
+            max_tokens: apiModel.max_tokens,
+            is_available: apiModel.is_available,
+          }));
+          
+          set((state) => ({
+            models: models.map(model => ({
+              ...model,
+              // Preserve existing visibility and chat enabled states
+              is_enabled: state.visibleModels[model.id] ?? model.is_enabled,
+            }))
+          }));
+        } catch (error) {
+          console.error('Error refreshing models status:', error);
+        }
+      },
     }),
     {
       name: 'model-store',
-      version: 2, // Increment version for new state structure
+      version: 3, // Increment version for new state structure with API integration
     }
   )
 );
