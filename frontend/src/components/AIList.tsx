@@ -27,12 +27,50 @@ const modelIcons: Record<string, React.ReactNode> = {
 };
 
 export const AIList: React.FC = () => {
-  const { models, visibleModels, toggleVisibility } = useModelStore();
+  const { models, visibleModels, toggleVisibility, isLoading } = useModelStore();
 
-  if (models.length === 0) {
+  if (isLoading) {
     return (
       <Box sx={{ display: 'flex', justifyContent: 'center', py: 2 }}>
         <CircularProgress size={24} sx={{ color: '#00ffe7' }} />
+      </Box>
+    );
+  }
+
+  if (models.length === 0) {
+    return (
+      <Box sx={{ 
+        display: 'flex', 
+        flexDirection: 'column',
+        alignItems: 'center', 
+        justifyContent: 'center', 
+        py: 3,
+        px: 2,
+        textAlign: 'center'
+      }}>
+        <Typography 
+          variant="subtitle2" 
+          color="#fff" 
+          fontWeight={600} 
+          sx={{ mb: 1, opacity: 0.8 }}
+        >
+          AI Models
+        </Typography>
+        <Divider sx={{ bgcolor: 'rgba(255,255,255,0.08)', mb: 2, width: '100%' }} />
+        <Typography 
+          variant="caption" 
+          color="rgba(255,255,255,0.6)" 
+          sx={{ mb: 1 }}
+        >
+          No models available
+        </Typography>
+        <Typography 
+          variant="caption" 
+          color="rgba(255,255,255,0.5)" 
+          sx={{ fontSize: '0.7rem' }}
+        >
+          Add models in Settings
+        </Typography>
       </Box>
     );
   }

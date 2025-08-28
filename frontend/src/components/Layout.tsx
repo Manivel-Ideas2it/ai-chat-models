@@ -18,19 +18,20 @@ export const Layout: React.FC<LayoutProps> = ({ children }) => {
       overflow: 'hidden' // Prevent horizontal scroll
     }}>
       <Sidebar />
-      <Box
-        sx={{
-          ml: isCollapsed ? '80px' : '280px',
-          minHeight: '100vh',
-          background: 'radial-gradient(circle at 50% 0%, #22304a 0%, #10131a 100%)',
-          display: 'flex',
-          flexDirection: 'column',
-          overflow: 'hidden',
-          transition: 'margin-left 0.3s ease-in-out',
-          width: `calc(100% - ${isCollapsed ? '80px' : '280px'})`, // Use calc for proper width
-          boxSizing: 'border-box',
-        }}
-      >
+              <Box
+          sx={{
+            ml: isCollapsed ? '80px' : '280px',
+            height: '100vh',
+            background: 'radial-gradient(circle at 50% 0%, #22304a 0%, #10131a 100%)',
+            display: 'flex',
+            flexDirection: 'column',
+            overflowY: 'auto', // Allow vertical scrolling
+            overflowX: 'hidden', // Prevent horizontal scroll
+            transition: 'margin-left 0.3s ease-in-out',
+            width: `calc(100% - ${isCollapsed ? '80px' : '280px'})`,
+            boxSizing: 'border-box',
+          }}
+        >
         {children}
       </Box>
     </Box>

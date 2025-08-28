@@ -2,20 +2,20 @@ import React, { useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
-import { PrivateRoute } from './components/PrivateRoute';
-import { useAuthStore } from './stores/authStore';
-import  {DashboardPage}  from './pages/DashboardPage';
+import { DashboardPage } from './pages/DashboardPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { PrivateRoute } from './components/PrivateRoute';
 import { ToastProvider } from './contexts/ToastContext';
 import { SidebarProvider } from './contexts/SidebarContext';
+import { useModelStore } from './stores/modelStore';
 
-// const DashboardPage = () => <div>Dashboard (placeholder)</div>;
+function App() {
+  const { loadModels } = useModelStore();
 
-const App: React.FC = () => {
-  const rehydrate = useAuthStore((s) => s.rehydrate);
   useEffect(() => {
-    rehydrate();
-  }, [rehydrate]);
+    // Load models from API on app startup
+    loadModels();
+  }, [loadModels]);
 
   return (
     <ToastProvider>
@@ -24,22 +24,23 @@ const App: React.FC = () => {
           <Routes>
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
-            <Route
-              path="/dashboard"
+            <Route 
+              path="/dashboard" 
               element={
                 // <PrivateRoute>
                   <DashboardPage />
                 // </PrivateRoute>
-              }
+              } 
             />
-            <Route
-              path="/settings"
+            <Route 
+              path="/settings" 
               element={
                 // <PrivateRoute>
                   <SettingsPage />
                 // </PrivateRoute>
-              }
+              } 
             />
+            {/* <Route path="/" element={<LoginPage />} /> */}
             <Route path="/" element={<Navigate to="/login" replace />} />
             <Route path="*" element={<Navigate to="/login" replace />} />
           </Routes>
@@ -47,6 +48,6 @@ const App: React.FC = () => {
       </SidebarProvider>
     </ToastProvider>
   );
-};
+}
 
 export default App;

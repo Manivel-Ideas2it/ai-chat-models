@@ -28,14 +28,9 @@ export const ChatInput: React.FC<ChatInputProps> = ({ onSend }) => {
   return (
     <Paper
       sx={{
-        position: 'sticky',
-        bottom: 0,
-        left: 0,
-        right: 0,
         p: 2,
-        mt: 3,
         bgcolor: 'rgba(24,28,40,0.95)',
-        borderRadius: 3,
+        borderRadius: 0, // Remove border radius since it's at the bottom
         boxShadow: '0 -2px 16px 0 rgba(0,0,0,0.18)',
         display: 'flex',
         alignItems: 'center',

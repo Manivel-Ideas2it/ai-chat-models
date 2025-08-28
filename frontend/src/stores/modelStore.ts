@@ -1,40 +1,36 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { llmApi, type Model as ApiModel } from '../api/llmApi';
+import axios from 'axios';
 
 interface Model {
-  id: string;
+  id: number;
   name: string;
   description?: string;
   icon?: string;
   is_enabled: boolean;
-  provider?: string;
-  category?: string;
-  max_tokens?: number;
-  is_available?: boolean;
+  type?: string;
+  api_key?: string;
 }
 
 interface ModelStore {
   models: Model[];
-  visibleModels: Record<string, boolean>; // Controls which models show in ChatInterface
-  chatEnabledModels: Record<string, boolean>; // Controls which models can chat
-  isLoading: boolean;
-  error: string | null;
-  
-  // Actions
+  visibleModels: Record<number, boolean>; // Controls which models show in ChatInterface
+  chatEnabledModels: Record<number, boolean>; // Controls which models can chat
+  chatHistory: Record<number, any[]>; // Store chat history for each model
+  isLoading: boolean; // Track loading state
   setModels: (models: Model[]) => void;
-  toggleVisibility: (id: string) => void; // Sidebar control
-  toggleChatEnabled: (id: string) => void; // ChatInterface control
-  setModelVisible: (id: string, visible: boolean) => void;
-  setModelChatEnabled: (id: string, enabled: boolean) => void;
-  deleteModel: (id: string) => void; // Delete model from store
+  toggleVisibility: (id: number) => void; // Sidebar control
+  toggleChatEnabled: (id: number) => void; // ChatInterface control
+  setModelVisible: (id: number, visible: boolean) => void;
+  setModelChatEnabled: (id: number, enabled: boolean) => void;
+  deleteModel: (id: number) => void; // Delete model from store
   getVisibleModels: () => Model[];
   getChatEnabledModels: () => Model[];
-  
-  // API Actions
-  fetchModels: () => Promise<void>;
-  checkModelAvailability: (modelId: string) => Promise<boolean>;
-  refreshModelsStatus: () => Promise<void>;
+  createModel: (modelData: { name: string; type: string; api_key: string; description?: string }) => Promise<Model>;
+  loadModels: () => Promise<void>;
+  loadChatHistory: (modelId: number) => Promise<void>;
+  clearChatHistory: (modelId: number) => Promise<void>;
+  getChatHistory: (modelId: number) => any[];
 }
 
 export const useModelStore = create<ModelStore>()(
@@ -43,20 +39,73 @@ export const useModelStore = create<ModelStore>()(
       models: [],
       visibleModels: {},
       chatEnabledModels: {},
-      isLoading: false,
-      error: null,
+      chatHistory: {},
+      isLoading: false, // Initialize loading state
       
       setModels: (models: Model[]) => {
-        const initialVisible: Record<string, boolean> = {};
-        const initialChatEnabled: Record<string, boolean> = {};
+        const { visibleModels, chatEnabledModels } = get();
+        const initialVisible: Record<number, boolean> = {};
+        const initialChatEnabled: Record<number, boolean> = {};
         models.forEach((m) => {
-          initialVisible[m.id] = m.is_enabled;
-          initialChatEnabled[m.id] = false; // Chat disabled by default
+          // Preserve existing settings or use defaults
+          initialVisible[m.id] = visibleModels[m.id] !== undefined ? visibleModels[m.id] : m.is_enabled;
+          initialChatEnabled[m.id] = chatEnabledModels[m.id] !== undefined ? chatEnabledModels[m.id] : false;
         });
         set({ models, visibleModels: initialVisible, chatEnabledModels: initialChatEnabled });
       },
       
-      toggleVisibility: (id: string) => {
+      loadModels: async () => {
+        set({ isLoading: true }); // Set loading to true when starting to fetch
+        try {
+          const response = await axios.get('/api/models');
+          const models = response.data;
+          
+          // Ensure models is an array
+          const modelsArray = Array.isArray(models) ? models : [];
+          
+          const { visibleModels, chatEnabledModels } = get();
+          const initialVisible: Record<number, boolean> = {};
+          const initialChatEnabled: Record<number, boolean> = {};
+          modelsArray.forEach((m: Model) => {
+            // Preserve existing settings or use defaults
+            initialVisible[m.id] = visibleModels[m.id] !== undefined ? visibleModels[m.id] : m.is_enabled;
+            initialChatEnabled[m.id] = chatEnabledModels[m.id] !== undefined ? chatEnabledModels[m.id] : false;
+          });
+          set({ models: modelsArray, visibleModels: initialVisible, chatEnabledModels: initialChatEnabled });
+        } catch (error) {
+          console.error('Failed to load models:', error);
+          // Start with empty models array if API fails
+          set({ models: [], visibleModels: {}, chatEnabledModels: {} });
+        } finally {
+          set({ isLoading: false }); // Set loading to false after fetching
+        }
+      },
+
+      createModel: async (modelData) => {
+        try {
+          const response = await axios.post('/api/models', modelData);
+          const newModel = response.data;
+          
+          set((state) => ({
+            models: [...state.models, newModel],
+            visibleModels: {
+              ...state.visibleModels,
+              [newModel.id]: newModel.is_enabled,
+            },
+            chatEnabledModels: {
+              ...state.chatEnabledModels,
+              [newModel.id]: false, // Chat disabled by default
+            },
+          }));
+          
+          return newModel;
+        } catch (error) {
+          console.error('Failed to create model:', error);
+          throw error;
+        }
+      },
+      
+      toggleVisibility: (id: number) => {
         set((state) => {
           const newVisible = !state.visibleModels[id];
           return {
@@ -74,7 +123,7 @@ export const useModelStore = create<ModelStore>()(
         });
       },
 
-      toggleChatEnabled: (id: string) => {
+      toggleChatEnabled: (id: number) => {
         set((state) => {
           const newChatEnabled = !state.chatEnabledModels[id];
           return {
@@ -86,7 +135,7 @@ export const useModelStore = create<ModelStore>()(
         });
       },
       
-      setModelVisible: (id: string, visible: boolean) => {
+      setModelVisible: (id: number, visible: boolean) => {
         set((state) => ({
           visibleModels: {
             ...state.visibleModels,
@@ -101,7 +150,7 @@ export const useModelStore = create<ModelStore>()(
         }));
       },
 
-      setModelChatEnabled: (id: string, enabled: boolean) => {
+      setModelChatEnabled: (id: number, enabled: boolean) => {
         set((state) => ({
           chatEnabledModels: {
             ...state.chatEnabledModels,
@@ -110,18 +159,24 @@ export const useModelStore = create<ModelStore>()(
         }));
       },
 
-      deleteModel: (id: string) => {
-        set((state) => ({
-          models: state.models.filter((model) => model.id !== id),
-          visibleModels: {
-            ...state.visibleModels,
-            [id]: false,
-          },
-          chatEnabledModels: {
-            ...state.chatEnabledModels,
-            [id]: false,
-          },
-        }));
+      deleteModel: async (id: number) => {
+        try {
+          await axios.delete(`/api/models/${id}`);
+          set((state) => ({
+            models: state.models.filter((model) => model.id !== id),
+            visibleModels: {
+              ...state.visibleModels,
+              [id]: false,
+            },
+            chatEnabledModels: {
+              ...state.chatEnabledModels,
+              [id]: false,
+            },
+          }));
+        } catch (error) {
+          console.error('Failed to delete model:', error);
+          throw error;
+        }
       },
       
       getVisibleModels: () => {
@@ -134,70 +189,53 @@ export const useModelStore = create<ModelStore>()(
         return models.filter((model) => chatEnabledModels[model.id]);
       },
 
-      // API Actions
-      fetchModels: async () => {
-        set({ isLoading: true, error: null });
+      loadChatHistory: async (modelId: number) => {
         try {
-          const response = await llmApi.getAvailableModels();
-          const models: Model[] = response.models.map((apiModel: ApiModel) => ({
-            id: apiModel.id,
-            name: apiModel.name,
-            description: apiModel.description,
-            is_enabled: apiModel.is_enabled,
-            provider: apiModel.provider,
-            category: apiModel.category,
-            max_tokens: apiModel.max_tokens,
-            is_available: apiModel.is_available,
-          }));
-          
-          const { setModels } = get();
-          setModels(models);
-        } catch (error) {
-          set({ error: error instanceof Error ? error.message : 'Failed to fetch models' });
-        } finally {
-          set({ isLoading: false });
-        }
-      },
-
-      checkModelAvailability: async (modelId: string): Promise<boolean> => {
-        try {
-          const response = await llmApi.checkModelAvailability(modelId);
-          return response.is_available;
-        } catch (error) {
-          console.error('Error checking model availability:', error);
-          return false;
-        }
-      },
-
-      refreshModelsStatus: async () => {
-        try {
-          const response = await llmApi.getModelsStatus();
-          const models: Model[] = response.models.map((apiModel: ApiModel) => ({
-            id: apiModel.id,
-            name: apiModel.name,
-            description: apiModel.description,
-            is_enabled: apiModel.is_enabled,
-            provider: apiModel.provider,
-            category: apiModel.category,
-            max_tokens: apiModel.max_tokens,
-            is_available: apiModel.is_available,
-          }));
+          const response = await axios.get(`/api/chat-history/${modelId}`);
+          const history = response.data.chat_history || [];
           
           set((state) => ({
-            models: models.map(model => ({
-              ...model,
-              // Preserve existing visibility and chat enabled states
-              is_enabled: state.visibleModels[model.id] ?? model.is_enabled,
-            }))
+            chatHistory: {
+              ...state.chatHistory,
+              [modelId]: history
+            }
           }));
         } catch (error) {
-          console.error('Error refreshing models status:', error);
+          console.error('Failed to load chat history:', error);
+          // Set empty history if API fails
+          set((state) => ({
+            chatHistory: {
+              ...state.chatHistory,
+              [modelId]: []
+            }
+          }));
         }
+      },
+
+      clearChatHistory: async (modelId: number) => {
+        try {
+          await axios.delete(`/api/chat-history/${modelId}`);
+          
+          set((state) => ({
+            chatHistory: {
+              ...state.chatHistory,
+              [modelId]: []
+            }
+          }));
+        } catch (error) {
+          console.error('Failed to clear chat history:', error);
+          throw error;
+        }
+      },
+
+      getChatHistory: (modelId: number) => {
+        const { chatHistory } = get();
+        return chatHistory[modelId] || [];
       },
     }),
     {
       name: 'model-store',
-      version: 3, // Increment version for new state structure with API integration
+      version: 2, // Increment version for new state structure
     }
   )
 );

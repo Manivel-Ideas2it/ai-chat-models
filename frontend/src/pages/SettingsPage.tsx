@@ -12,11 +12,14 @@ import {
   DialogTitle,
   DialogContent,
   DialogActions,
-  Alert,
   List,
   ListItem,
   ListItemText,
   ListItemSecondaryAction,
+  FormControl,
+  InputLabel,
+  Select,
+  MenuItem,
 } from '@mui/material';
 import EditIcon from '@mui/icons-material/Edit';
 import DeleteIcon from '@mui/icons-material/Delete';
@@ -27,6 +30,7 @@ import { useToast } from '../contexts/ToastContext';
 import { Layout } from '../components/Layout';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../stores/authStore';
+import axios from 'axios'; // Added axios import
 
 // Model icons mapping
 const modelIcons: Record<string, React.ReactNode> = {
@@ -60,6 +64,7 @@ export const SettingsPage: React.FC = () => {
   const [newModel, setNewModel] = useState({
     name: '',
     apiKey: '',
+    type: 'openai', // Add model type selection
   });
 
   // Model editing state
@@ -70,6 +75,13 @@ export const SettingsPage: React.FC = () => {
 
   // Form validation
   const [errors, setErrors] = useState<Record<string, string>>({});
+  
+  // API key testing state
+  const [isTestingApiKey, setIsTestingApiKey] = useState(false);
+  const [apiKeyTestResult, setApiKeyTestResult] = useState<{
+    valid: boolean;
+    message: string;
+  } | null>(null);
 
   // Auto-focus on model name input when navigating from sidebar
   useEffect(() => {
@@ -150,6 +162,17 @@ export const SettingsPage: React.FC = () => {
       newErrors.apiKey = 'API key is required';
     }
     
+    // Basic API key format validation
+    if (newModel.apiKey.trim()) {
+      if (newModel.type === 'openai' && !newModel.apiKey.startsWith('sk-')) {
+        newErrors.apiKey = 'OpenAI API key should start with "sk-"';
+      } else if (newModel.type === 'gemini' && newModel.apiKey.length < 10) {
+        newErrors.apiKey = 'Gemini API key seems too short';
+      } else if (newModel.type === 'huggingface' && newModel.apiKey.length < 10) {
+        newErrors.apiKey = 'Hugging Face API key seems too short';
+      }
+    }
+    
     // Check for duplicate model name
     const existingModel = models.find(model => model.name === newModel.name.trim());
     if (existingModel) {
@@ -160,25 +183,102 @@ export const SettingsPage: React.FC = () => {
     return Object.keys(newErrors).length === 0;
   };
 
-  const handleSaveNewModel = () => {
-    if (validateNewModel()) {
-      // Create new model
-      const newModelObj = {
-        id: `model-${Date.now()}`,
-        name: newModel.name.trim(),
-        description: 'AI Model',
-        is_enabled: false, // Set to false so it starts with visibility disabled
-      };
+  const testApiKey = async () => {
+    if (!newModel.apiKey.trim()) {
+      showToast('Please enter an API key to test', 'error');
+      return;
+    }
 
-      // Add to models array
-      const updatedModels = [...models, newModelObj];
-      setModels(updatedModels);
+    if (newModel.type === 'custom') {
+      showToast('Custom model type - validation skipped', 'success');
+      return;
+    }
 
-      // Clear form
-      setNewModel({ name: '', apiKey: '' });
+    setIsTestingApiKey(true);
+    setApiKeyTestResult(null);
+
+    try {
+      const response = await axios.post('/api/test-api-key', {
+        type: newModel.type,
+        api_key: newModel.apiKey.trim()
+      });
+
+      const result = response.data;
+      setApiKeyTestResult(result);
       
-      // Show success message
-      showToast(`Model "${newModelObj.name}" added successfully!`, 'success');
+      if (result.valid) {
+        showToast('API key is valid!', 'success');
+      } else {
+        showToast(result.message, 'error');
+      }
+    } catch (error: any) {
+      const errorMessage = error.response?.data?.detail || 'Failed to test API key';
+      setApiKeyTestResult({
+        valid: false,
+        message: errorMessage
+      });
+      showToast(errorMessage, 'error');
+    } finally {
+      setIsTestingApiKey(false);
+    }
+  };
+
+  const testEditApiKey = async () => {
+    if (!editingModel?.apiKey?.trim()) {
+      showToast('Please enter an API key to test', 'error');
+      return;
+    }
+
+    if (editingModel.type === 'custom') {
+      showToast('Custom model type - validation skipped', 'success');
+      return;
+    }
+
+    try {
+      const response = await axios.post('/api/test-api-key', {
+        type: editingModel.type,
+        api_key: editingModel.apiKey.trim()
+      });
+
+      const result = response.data;
+      
+      if (result.valid) {
+        showToast('API key is valid!', 'success');
+      } else {
+        showToast(result.message, 'error');
+      }
+    } catch (error: any) {
+      const errorMessage = error.response?.data?.detail || 'Failed to test API key';
+      showToast(errorMessage, 'error');
+    }
+  };
+
+  const handleSaveNewModel = async () => {
+    if (validateNewModel()) {
+      try {
+        // Call backend API to create model with proper validation
+        const response = await axios.post('/api/models', {
+          name: newModel.name.trim(),
+          type: newModel.type,
+          api_key: newModel.apiKey.trim(),
+          description: 'AI Model'
+        });
+
+        // Add the new model to the store
+        const newModelObj = response.data;
+        const updatedModels = [...models, newModelObj];
+        setModels(updatedModels);
+
+        // Clear form
+        setNewModel({ name: '', apiKey: '', type: 'openai' });
+        
+        // Show success message
+        showToast(`Model "${newModelObj.name}" added successfully!`, 'success');
+      } catch (error: any) {
+        // Handle specific error messages from backend
+        const errorMessage = error.response?.data?.detail || 'Failed to add model';
+        showToast(errorMessage, 'error');
+      }
     }
   };
 
@@ -193,7 +293,7 @@ export const SettingsPage: React.FC = () => {
     setEditDialogOpen(true);
   };
 
-  const handleSaveModel = () => {
+  const handleSaveModel = async () => {
     if (!editingModel.name.trim()) {
       showToast('Model name is required', 'error');
       return;
@@ -204,15 +304,29 @@ export const SettingsPage: React.FC = () => {
       return;
     }
 
-    // Update model in store
-    const updatedModels = models.map(model => 
-      model.id === editingModel.id ? editingModel : model
-    );
-    setModels(updatedModels);
-    
-    setEditDialogOpen(false);
-    setEditingModel(null);
-    showToast('Model updated successfully!', 'success');
+    try {
+      // Call backend API to update model with proper validation
+      const response = await axios.put(`/api/models/${editingModel.id}`, {
+        name: editingModel.name.trim(),
+        type: editingModel.type,
+        api_key: editingModel.apiKey.trim(),
+        description: editingModel.description || 'AI Model'
+      });
+
+      // Update model in store
+      const updatedModels = models.map(model => 
+        model.id === editingModel.id ? response.data : model
+      );
+      setModels(updatedModels);
+      
+      setEditDialogOpen(false);
+      setEditingModel(null);
+      showToast('Model updated successfully!', 'success');
+    } catch (error: any) {
+      // Handle specific error messages from backend
+      const errorMessage = error.response?.data?.detail || 'Failed to update model';
+      showToast(errorMessage, 'error');
+    }
   };
 
   const handleDeleteModel = (model: any) => {
@@ -220,12 +334,17 @@ export const SettingsPage: React.FC = () => {
     setDeleteDialogOpen(true);
   };
 
-  const confirmDeleteModel = () => {
+  const confirmDeleteModel = async () => {
     if (modelToDelete) {
-      deleteModel(modelToDelete.id);
-      setDeleteDialogOpen(false);
-      setModelToDelete(null);
-      showToast(`Model "${modelToDelete.name}" deleted successfully!`, 'success');
+      try {
+        await deleteModel(modelToDelete.id);
+        setDeleteDialogOpen(false);
+        setModelToDelete(null);
+        showToast(`Model "${modelToDelete.name}" deleted successfully!`, 'success');
+      } catch (error: any) {
+        const errorMessage = error.response?.data?.detail || 'Failed to delete model';
+        showToast(errorMessage, 'error');
+      }
     }
   };
 
@@ -236,8 +355,7 @@ export const SettingsPage: React.FC = () => {
         maxWidth: 800, 
         mx: 'auto',
         width: '100%',
-        boxSizing: 'border-box',
-        overflow: 'hidden' // Prevent horizontal scroll
+        boxSizing: 'border-box'
       }}>
         <Typography 
           variant="h4" 
@@ -416,13 +534,40 @@ export const SettingsPage: React.FC = () => {
                 }}
               />
               
+              <FormControl fullWidth>
+                <InputLabel sx={{ color: 'rgba(255,255,255,0.7)' }}>Model Type</InputLabel>
+                <Select
+                  value={newModel.type}
+                  onChange={(e: any) => handleNewModelChange('type', e.target.value)}
+                  sx={{
+                    color: '#fff',
+                    '& .MuiOutlinedInput-notchedOutline': { borderColor: 'rgba(255,255,255,0.2)' },
+                    '&:hover .MuiOutlinedInput-notchedOutline': { borderColor: 'rgba(0,255,231,0.5)' },
+                    '&.Mui-focused .MuiOutlinedInput-notchedOutline': { borderColor: '#00ffe7' },
+                    '& .MuiSvgIcon-root': { color: 'rgba(255,255,255,0.7)' },
+                  }}
+                >
+                  <MenuItem value="openai">OpenAI (GPT-3.5/4)</MenuItem>
+                  <MenuItem value="gemini">Google Gemini</MenuItem>
+                  <MenuItem value="huggingface">Hugging Face</MenuItem>
+                  <MenuItem value="custom">Custom Model</MenuItem>
+                </Select>
+              </FormControl>
+              
               <TextField
                 label="API Key"
                 type="password"
                 value={newModel.apiKey}
                 onChange={(e) => handleNewModelChange('apiKey', e.target.value)}
                 error={!!errors.apiKey}
-                helperText={errors.apiKey}
+                helperText={
+                  errors.apiKey || 
+                  (apiKeyTestResult && (
+                    <span style={{ color: apiKeyTestResult.valid ? '#00ffe7' : '#ff6b6b' }}>
+                      {apiKeyTestResult.message}
+                    </span>
+                  ))
+                }
                 sx={{
                   '& .MuiInputLabel-root': { color: 'rgba(255,255,255,0.7)' },
                   '& .MuiOutlinedInput-root': {
@@ -434,21 +579,44 @@ export const SettingsPage: React.FC = () => {
                 }}
               />
               
-              <Button
-                variant="contained"
-                onClick={handleSaveNewModel}
-                sx={{
-                  bgcolor: '#00ffe7',
-                  color: '#222',
-                  fontWeight: 600,
-                  '&:hover': { bgcolor: '#00e6d1' },
-                  '&:focus': { outline: 'none'},
-                  alignSelf: { xs: 'stretch', sm: 'flex-start' },
-                  width: { xs: '100%', sm: 'auto' },
-                }}
-              >
-                Save Model
-              </Button>
+              <Box sx={{ display: 'flex', gap: 2, flexDirection: { xs: 'column', sm: 'row' } }}>
+                <Button
+                  variant="outlined"
+                  onClick={testApiKey}
+                  disabled={isTestingApiKey || !newModel.apiKey.trim() || newModel.type === 'custom'}
+                  sx={{
+                    color: '#00ffe7',
+                    borderColor: '#00ffe7',
+                    fontWeight: 600,
+                    '&:hover': { 
+                      borderColor: '#00e6d1',
+                      bgcolor: 'rgba(0,255,231,0.1)'
+                    },
+                    '&:disabled': {
+                      color: 'rgba(255,255,255,0.3)',
+                      borderColor: 'rgba(255,255,255,0.2)'
+                    },
+                    flex: 1,
+                  }}
+                >
+                  {isTestingApiKey ? 'Testing...' : 'Test API Key'}
+                </Button>
+                
+                <Button
+                  variant="contained"
+                  onClick={handleSaveNewModel}
+                  sx={{
+                    bgcolor: '#00ffe7',
+                    color: '#222',
+                    fontWeight: 600,
+                    '&:hover': { bgcolor: '#00e6d1' },
+                    '&:focus': { outline: 'none'},
+                    flex: 1,
+                  }}
+                >
+                  Save Model
+                </Button>
+              </Box>
             </Box>
           </CardContent>
         </Card>
@@ -627,7 +795,6 @@ export const SettingsPage: React.FC = () => {
       <Dialog
         open={editDialogOpen}
         onClose={() => setEditDialogOpen(false)}
-        disableScrollLock={true}
         PaperProps={{
           sx: {
             bgcolor: 'rgba(24, 28, 40, 0.95)',
@@ -635,11 +802,6 @@ export const SettingsPage: React.FC = () => {
             border: '1px solid rgba(255,255,255,0.1)',
             borderRadius: 2,
             minWidth: 400,
-            '& + .MuiBackdrop-root': {
-              '& ~ body': {
-                paddingRight: '0 !important',
-              },
-            },
           },
         }}
       >
@@ -662,6 +824,27 @@ export const SettingsPage: React.FC = () => {
                 },
               }}
             />
+            
+            <FormControl fullWidth>
+              <InputLabel sx={{ color: 'rgba(255,255,255,0.7)' }}>Model Type</InputLabel>
+              <Select
+                value={editingModel?.type || 'openai'}
+                onChange={(e: any) => setEditingModel((prev: any) => ({ ...prev, type: e.target.value }))}
+                sx={{
+                  color: '#fff',
+                  '& .MuiOutlinedInput-notchedOutline': { borderColor: 'rgba(255,255,255,0.2)' },
+                  '&:hover .MuiOutlinedInput-notchedOutline': { borderColor: 'rgba(0,255,231,0.5)' },
+                  '&.Mui-focused .MuiOutlinedInput-notchedOutline': { borderColor: '#00ffe7' },
+                  '& .MuiSvgIcon-root': { color: 'rgba(255,255,255,0.7)' },
+                }}
+              >
+                <MenuItem value="openai">OpenAI (GPT-3.5/4)</MenuItem>
+                <MenuItem value="gemini">Google Gemini</MenuItem>
+                <MenuItem value="huggingface">Hugging Face</MenuItem>
+                <MenuItem value="custom">Custom Model</MenuItem>
+              </Select>
+            </FormControl>
+            
             <TextField
               label="API Key"
               type="password"
@@ -677,6 +860,27 @@ export const SettingsPage: React.FC = () => {
                 },
               }}
             />
+            
+            <Button
+              variant="outlined"
+              onClick={testEditApiKey}
+              disabled={!editingModel?.apiKey?.trim() || editingModel?.type === 'custom'}
+              sx={{
+                color: '#00ffe7',
+                borderColor: '#00ffe7',
+                fontWeight: 600,
+                '&:hover': { 
+                  borderColor: '#00e6d1',
+                  bgcolor: 'rgba(0,255,231,0.1)'
+                },
+                '&:disabled': {
+                  color: 'rgba(255,255,255,0.3)',
+                  borderColor: 'rgba(255,255,255,0.2)'
+                },
+              }}
+            >
+              Test API Key
+            </Button>
           </Box>
         </DialogContent>
         <DialogActions sx={{ p: 3, pt: 1 }}>
@@ -714,7 +918,6 @@ export const SettingsPage: React.FC = () => {
       <Dialog
         open={deleteDialogOpen}
         onClose={() => setDeleteDialogOpen(false)}
-        disableScrollLock={true}
         PaperProps={{
           sx: {
             bgcolor: 'rgba(24, 28, 40, 0.95)',
@@ -722,11 +925,6 @@ export const SettingsPage: React.FC = () => {
             border: '1px solid rgba(255,255,255,0.1)',
             borderRadius: 2,
             minWidth: 400,
-            '& + .MuiBackdrop-root': {
-              '& ~ body': {
-                paddingRight: '0 !important',
-              },
-            },
           },
         }}
       >
