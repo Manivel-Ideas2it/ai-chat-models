@@ -61,11 +61,15 @@ async def validate_huggingface_key(api_key: str) -> bool:
     """Validate Hugging Face API key"""
     try:
         async with httpx.AsyncClient() as client:
-            response = await client.get(
-                "https://huggingface.co/api/whoami",
-                headers={"Authorization": f"Bearer {api_key}"}
+            # Test the Inference API directly since that's what we actually use
+            response = await client.post(
+                "https://api-inference.huggingface.co/models/microsoft/DialoGPT-medium",
+                headers={"Authorization": f"Bearer {api_key}"},
+                json={"inputs": "test"},
+                timeout=10.0  # Reduced timeout for faster validation
             )
-            return response.status_code == 200
+            # Accept both 200 (success) and 503 (model loading) as valid
+            return response.status_code in [200, 503]
     except:
         return False
 
@@ -434,10 +438,10 @@ async def call_huggingface_api(api_key: str, message: str) -> str:
     try:
         async with httpx.AsyncClient() as client:
             response = await client.post(
-                "https://api-inference.huggingface.co/models/meta-llama/Llama-2-7b-chat-hf",
+                "https://api-inference.huggingface.co/models/microsoft/DialoGPT-medium",
                 headers={"Authorization": f"Bearer {api_key}"},
                 json={"inputs": message},
-                timeout=60.0  # Hugging Face can be slower
+                timeout=30.0  # Reduced timeout for faster responses
             )
             
             if response.status_code != 200:
